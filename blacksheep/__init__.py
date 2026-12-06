@@ -24,6 +24,12 @@ from .cookies import parse_cookie as parse_cookie
 from .exceptions import HTTPException as HTTPException
 from .headers import Header as Header
 from .headers import Headers as Headers
+
+# File-backed internationalization: catalogs, fallback chain, placeholders.
+from .i18n import I18n as I18n
+from .i18n import I18nMiddleware as I18nMiddleware
+from .i18n import MessageStore as MessageStore
+from .i18n import Translator as Translator
 from .messages import Message as Message
 from .messages import Request as Request
 from .messages import Response as Response

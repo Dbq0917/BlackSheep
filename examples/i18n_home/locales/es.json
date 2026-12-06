@@ -1,0 +1,8 @@
+{
+  "home.title": "Bienvenido a Acme",
+  "home.body": "Nuestro catálogo mantiene sincronizados todos los idiomas, aunque falte una entrada.",
+  "home.greeting": "Hola, {name}!",
+  "nav.home": "Inicio",
+  "nav.about": "Acerca de",
+  "footer.rights": "Todos los derechos reservados."
+}

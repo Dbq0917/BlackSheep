@@ -1,0 +1,14 @@
+{
+  "home": {
+    "title": "Welcome to Acme",
+    "body": "Our catalog keeps every language in sync, even when one entry is missing.",
+    "greeting": "Hello, {name}!"
+  },
+  "nav": {
+    "home": "Home",
+    "about": "About"
+  },
+  "footer": {
+    "rights": "All rights reserved."
+  }
+}

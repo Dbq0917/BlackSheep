@@ -1,0 +1,10 @@
+{
+  "home": {
+    "title": "Bienvenue chez Acme",
+    "greeting": "Bonjour, {name} !"
+  },
+  "nav": {
+    "home": "Accueil",
+    "about": "À propos"
+  }
+}
