@@ -6,7 +6,7 @@ from datetime import timedelta
 from json.decoder import JSONDecodeError
 from tempfile import SpooledTemporaryFile
 from typing import TYPE_CHECKING, Any, TypeAlias
-from urllib.parse import parse_qs, quote, unquote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 from guardpost import Identity
 
@@ -31,7 +31,13 @@ from .contents import (
 from .cookies import Cookie, parse_cookie, split_value, write_cookie_for_response
 from .exceptions import BadRequest, BadRequestFormat, FailedRequestError, MessageAborted
 from .headers import Headers
-from .url import URL, build_absolute_url
+from .url import (
+    URL,
+    InvalidQueryStringError,
+    QueryParams,
+    build_absolute_url,
+    parse_query_string,
+)
 
 if TYPE_CHECKING:
     from blacksheep.sessions import Session
@@ -395,7 +401,14 @@ class Message:
     async def json(
         self, loads=json_settings.loads
     ) -> dict[str, Any] | list[Any] | None:
-        if not self.declares_json():
+        content_type = self.content_type()
+        if (
+            content_type
+            and b"json" not in content_type.lower()
+            and b"text/plain" not in content_type.lower()
+        ):
+            # The request declares a content type that is neither JSON nor
+            # plain text: do not attempt to parse its content as JSON.
             return None
         text = await self.text()
         if text is None or text == "":
@@ -403,7 +416,6 @@ class Message:
         try:
             return loads(text)
         except JSONDecodeError as decode_error:
-            content_type = self.content_type()
             if content_type and b"json" in content_type:
                 raise BadRequestFormat(
                     f"Declared Content-Type is {content_type.decode()} but "
@@ -440,6 +452,7 @@ class Request(Message):
         self._raw_headers = headers or []
         self.method = method
         self._url = _url
+        self._query: QueryParams | None = None
         self._session: "Session | None" = None
         if _url:
             self._path = _url.path
@@ -559,13 +572,24 @@ class Request(Message):
 
     @property
     def query(self) -> dict[str, list[str]]:
-        if self._raw_query:
-            return parse_qs(self._raw_query.decode("utf8"))
-        return {}
+        if self._query is None:
+            if self._raw_query:
+                try:
+                    self._query = parse_query_string(self._raw_query.decode("utf8"))
+                except UnicodeDecodeError as decode_error:
+                    raise BadRequest(
+                        "Invalid query string: cannot decode the query using UTF-8."
+                    ) from decode_error
+                except InvalidQueryStringError as error:
+                    raise BadRequest(f"Invalid query string: {error}") from error
+            else:
+                self._query = QueryParams()
+        return self._query
 
     @query.setter
     def query(self, value):
         raw_query = urlencode(value, True).encode("utf8")
+        self._query = None
         self._raw_query = raw_query
         self.url = self.url.with_query(raw_query)
 
@@ -599,6 +623,7 @@ class Request(Message):
         else:
             self._path = None
             self._raw_query = None
+        self._query = None
         self._url = _url
         self.__dict__["host"] = None
         self.remove_header(b"host")

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.6.5] - Unreleased
 
+- Rework query string parsing (`Request.query`) to be strict, deterministic,
+  and cached: repeated keys are collected in order, empty values (`?a=` and
+  `?a`) are kept, `+` decodes as space and `%XX` escapes as UTF-8, malformed
+  percent-escapes and invalid UTF-8 now raise a 400 `BadRequest` instead of
+  being silently discarded, and lookups fall back to case-insensitive key
+  matching. The parsed result is computed once per request and reused.
+- Make JSON body handling lenient for requests that do not declare a specific
+  content type (missing `Content-Type` or `text/plain`, e.g. `fetch()` without
+  an explicit header): `Request.json()`, `FromJSON`, and `FromBody` now parse
+  such bodies as JSON when possible, and reject unparseable bodies with a 400
+  error instead of silently returning `None`.
 - Improve header ergonomics: dictionary-style assignment and `Headers.update()`
   accept strings or bytes, so `response.headers["X-Example"] = "value"` is
   supported while headers remain stored internally as bytes. String names use

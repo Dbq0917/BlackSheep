@@ -1,9 +1,122 @@
-from urllib.parse import urlparse
+from urllib.parse import unquote_to_bytes, urlparse
 
 
 class InvalidURL(Exception):
     def __init__(self, message: str):
         super().__init__(message)
+
+
+class InvalidQueryStringError(ValueError):
+    """Raised when a query string cannot be parsed using strict rules."""
+
+
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
+
+def _validate_percent_escapes(value: str) -> None:
+    index = 0
+    length = len(value)
+    while True:
+        index = value.find("%", index)
+        if index == -1:
+            return
+        if (
+            index + 3 > length
+            or value[index + 1] not in _HEX_DIGITS
+            or value[index + 2] not in _HEX_DIGITS
+        ):
+            raise InvalidQueryStringError(
+                f"Invalid percent-escape sequence at position {index} in: {value!r}"
+            )
+        index += 3
+
+
+def _unquote_plus_strict(value: str) -> str:
+    """
+    Decodes a query string component: `+` becomes a space and percent-escapes
+    are decoded as UTF-8. Unlike `urllib.parse.unquote_plus`, malformed
+    percent-escape sequences and invalid UTF-8 are rejected with an error
+    instead of being silently kept or replaced.
+    """
+    if not value or ("%" not in value and "+" not in value):
+        return value
+    value = value.replace("+", " ")
+    if "%" not in value:
+        return value
+    _validate_percent_escapes(value)
+    try:
+        return unquote_to_bytes(value).decode("utf-8", "strict")
+    except UnicodeDecodeError as decode_error:
+        raise InvalidQueryStringError(
+            f"Invalid percent-encoded UTF-8 in: {value!r}"
+        ) from decode_error
+
+
+class QueryParams(dict):
+    """
+    A dictionary of query string parameters, mapping keys to lists of values.
+
+    Keys keep their original case and insertion order, so parsing the same
+    query string always yields the same fields in the same order. Lookups
+    (`[]`, `get`, `in`) first try an exact match and then fall back to a
+    case-insensitive match, so `?Page=1` and `?page=1` are both found.
+    """
+
+    @staticmethod
+    def _fold(key) -> str:
+        return key.lower() if isinstance(key, str) else key
+
+    def __getitem__(self, key):
+        try:
+            return dict.__getitem__(self, key)
+        except KeyError:
+            folded = self._fold(key)
+            for existing_key in self:
+                if self._fold(existing_key) == folded:
+                    return dict.__getitem__(self, existing_key)
+            raise
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __contains__(self, key):
+        if dict.__contains__(self, key):
+            return True
+        folded = self._fold(key)
+        for existing_key in self:
+            if self._fold(existing_key) == folded:
+                return True
+        return False
+
+
+def parse_query_string(query: str) -> QueryParams:
+    """
+    Parses a URL query string into a `QueryParams` mapping of keys to lists
+    of values.
+
+    The parser is strict and deterministic:
+    - repeated keys are collected into lists, preserving their order;
+    - keys with empty values (`?a=` and `?a`) are kept with an empty string;
+    - `+` is decoded as a space and `%XX` escapes as UTF-8;
+    - malformed percent-escapes and invalid UTF-8 raise
+      `InvalidQueryStringError` instead of being silently discarded.
+    """
+    params: dict[str, list[str]] = {}
+    if query:
+        for pair in query.split("&"):
+            if not pair:
+                continue
+            name, _, value = pair.partition("=")
+            name = _unquote_plus_strict(name)
+            value = _unquote_plus_strict(value)
+            if name in params:
+                params[name].append(value)
+            else:
+                params[name] = [value]
+    return QueryParams(params)
 
 
 def valid_schema(schema: str) -> None:

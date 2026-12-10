@@ -274,7 +274,7 @@ async def test_application_post_handler(app):
     assert {"id": "123"} == response_data
 
 
-async def test_application_post_handler_invalid_content_type(app):
+async def test_application_post_handler_text_plain_json_body(app):
     called_times = 0
 
     @app.router.post("/api/cat")
@@ -287,9 +287,11 @@ async def test_application_post_handler_invalid_content_type(app):
         assert b'{"name":"Celine","kind":"Persian"}' == content
 
         data = await request.json()
-        assert data is None
+        # a JSON body must be picked up even when the client declares
+        # text/plain (e.g. fetch() without an explicit Content-Type)
+        assert {"name": "Celine", "kind": "Persian"} == data
 
-        return Response(400)
+        return Response(201)
 
     content = b'{"name":"Celine","kind":"Persian"}'
 
@@ -308,7 +310,7 @@ async def test_application_post_handler_invalid_content_type(app):
 
     response: Response = app.response
     assert called_times == 1
-    assert response.status == 400
+    assert response.status == 201
 
 
 async def test_application_post_json_handles_missing_body(app):
@@ -2431,7 +2433,6 @@ async def test_handler_from_wrong_method_json_parameter_gets_bad_request(app):
         [bool, "True", True],
         [bool, "1", True],
         [bool | None, "1", True],
-        [bool | None, "", None],
         [bool, "False", False],
         [bool | None, "False", False],
         [date, "2020-5-30", date(2020, 5, 30)],
@@ -2466,6 +2467,24 @@ async def test_valid_query_parameter_parse(
     )
 
     assert app.response.status == 200
+
+
+async def test_empty_query_value_for_bool_gives_bad_request(app):
+    # an empty value (?foo= or ?foo) is kept by the query string parser, but
+    # "" is not a valid bool: the request must be rejected with a 400 instead
+    # of being silently treated as a missing/empty value
+    @inject()
+    @app.router.get("/")
+    async def home(foo: FromQuery[bool | None]):
+        raise AssertionError("The handler must not be called")
+
+    await app(
+        get_example_scope("GET", "/", [], query=b"foo="),
+        MockReceive(),
+        MockSend(),
+    )
+
+    assert app.response.status == 400
 
 
 @pytest.mark.parametrize(

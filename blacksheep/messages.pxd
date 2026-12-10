@@ -48,6 +48,7 @@ cdef class Request(Message):
     cdef public URL _url
     cdef public bytes _path
     cdef public bytes _raw_query
+    cdef public object _query
     cdef public object route_values
     cdef public object scope
 

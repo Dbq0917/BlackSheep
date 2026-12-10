@@ -578,6 +578,17 @@ class JSONBinder(BodyBinder):
 
     handle = FromJSON
 
+    @staticmethod
+    def _is_undeclared_or_plain_text(request: Request) -> bool:
+        """
+        Returns True for requests that do not declare a specific content type:
+        either no Content-Type header at all, or plain text. This happens for
+        example with clients like `fetch()` that default to `text/plain` when
+        no Content-Type is set explicitly.
+        """
+        content_type = request.content_type()
+        return content_type is None or b"text/plain" in content_type.lower()
+
     @property
     def content_type(self) -> str:
         return "application/json"
@@ -587,6 +598,30 @@ class JSONBinder(BodyBinder):
 
     async def read_data(self, request: Request) -> Any:
         return await request.json()
+
+    async def get_value(self, request: Request) -> T | None:
+        if (
+            request.method not in self._excluded_methods
+            and not self.matches_content_type(request)
+            and self._is_undeclared_or_plain_text(request)
+        ):
+            # Lenient handling: the client did not declare a JSON content type,
+            # but if the body can be parsed as JSON it must be used; if it
+            # cannot be parsed, a 400 Bad Request is raised instead of
+            # silently returning None.
+            had_body = request.has_body()
+            data = await request.json()
+            if data is not None:
+                return self.parse_value(data)
+            if self.required:
+                if self.default is not empty:
+                    # very unlikely: this is to support user defined default parameters
+                    return None
+                if not had_body:
+                    raise MissingBodyError()
+                raise InvalidRequestBody("Expected request content")
+            return None
+        return await super().get_value(request)
 
 
 JsonBinder = JSONBinder
@@ -763,6 +798,11 @@ class MultiFormatBodyBinder(BodyBinder):
         for binder in self.inner_binders:
             if binder.matches_content_type(request):
                 return await binder.get_value(request)
+        if self.inner_binders and JSONBinder._is_undeclared_or_plain_text(request):
+            # The request does not declare a specific content type (missing or
+            # plain text): give the first inner binder a chance to handle the
+            # body instead of silently discarding it.
+            return await self.inner_binders[0].get_value(request)
         if self.required:
             if not request.has_body():
                 raise MissingBodyError()
